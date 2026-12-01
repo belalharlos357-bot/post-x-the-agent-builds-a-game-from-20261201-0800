@@ -5,137 +5,215 @@
 <title>Snake — one prompt, one game</title>
 <style>
   html, body {
-    margin: 0; height: 100%; background: #191419;
-    display: flex; align-items: center; justify-content: center;
-    font-family: system-ui, -apple-system, sans-serif; color: #fff;
+    margin: 0;
+    height: 100%;
+    background: #191419;
+    color: #ffffff;
+    font-family: system-ui, -apple-system, sans-serif;
+    display: flex;
+    align-items: center;
+    justify-content: center;
   }
-  .wrap { text-align: center; }
-  h1 { font-size: 24px; margin: 0 0 4px; letter-spacing: 2px; }
-  h1 em { color: #c41c83; font-style: normal; }
-  .sub { color: #aaa; font-size: 14px; margin: 0 0 12px; }
+  .page { text-align: center; }
+  h1 { font-size: 24px; letter-spacing: 2px; margin: 0 0 4px; }
+  h1 .accent { color: #c41c83; }
+  .tagline { color: #aaaaaa; font-size: 14px; margin: 0 0 12px; }
   .hud {
-    display: flex; justify-content: space-between; width: 960px;
-    margin: 0 auto 10px; font-size: 20px; font-weight: 700;
+    width: 960px;
+    margin: 0 auto 10px;
+    display: flex;
+    justify-content: space-between;
+    font-size: 20px;
+    font-weight: 700;
   }
-  .hud .score b { color: #4ade80; }
-  .hud .hint { color: #aaa; font-weight: 400; font-size: 15px; }
-  canvas { background: #241a24; border: 2px solid #c41c83; border-radius: 12px; display: block; }
-  .foot { color: #888; font-size: 13px; margin-top: 10px; }
+  .hud .points b { color: #4ade80; }
+  .hud .status { color: #aaaaaa; font-size: 15px; font-weight: 400; }
+  canvas {
+    display: block;
+    background: #241a24;
+    border: 2px solid #c41c83;
+    border-radius: 12px;
+  }
+  .footer { color: #888888; font-size: 13px; margin-top: 10px; }
 </style>
 </head>
 <body>
-<div class="wrap">
-  <h1>SNAKE <em>· BUILT FROM ONE PROMPT</em></h1>
-  <p class="sub">my AI agent wrote this game from a single sentence</p>
+<div class="page">
+  <h1>SNAKE <span class="accent">· BUILT FROM ONE PROMPT</span></h1>
+  <p class="tagline">my AI agent wrote this game from a single sentence</p>
   <div class="hud">
-    <span class="score">SCORE <b id="score">0</b></span>
-    <span class="hint" id="msg">arrows / WASD to steer</span>
+    <span class="points">SCORE <b id="score">0</b></span>
+    <span class="status" id="msg">arrows / WASD to steer</span>
   </div>
   <canvas id="game" width="960" height="640"></canvas>
-  <p class="foot">Eat the glowing apples to grow longer. Don't hit a wall or yourself. Press R to restart.</p>
+  <p class="footer">Eat the glowing apples to grow longer. Don't hit a wall or yourself. Press R to restart.</p>
 </div>
 <script>
 'use strict';
-const cv = document.getElementById('game');
-const ctx = cv.getContext('2d');
-const CELL = 32, COLS = 30, ROWS = 20, TICK_MS = 120;
 
-let snake, dir, apple, score, alive;
+// Board geometry: 30 x 20 cells of 32 px on a 960 x 640 canvas.
+const COLS = 30;
+const ROWS = 20;
+const CELL_PX = 32;
+const TICK_MS = 120;
 
-function spawnApple() {
-  let a;
-  do {
-    a = { x: (Math.random() * COLS) | 0, y: (Math.random() * ROWS) | 0 };
-  } while (snake.some(s => s.x === a.x && s.y === a.y));
-  return a;
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const scoreEl = document.getElementById('score');
+const msgEl = document.getElementById('msg');
+
+const game = {
+  snake: [],
+  heading: { x: 1, y: 0 },
+  apple: { x: 0, y: 0 },
+  score: 0,
+  alive: true,
+};
+
+function randomCell() {
+  return { x: (Math.random() * COLS) | 0, y: (Math.random() * ROWS) | 0 };
 }
 
-function reset() {
-  snake = [{ x: 15, y: 10 }, { x: 14, y: 10 }, { x: 13, y: 10 }];
-  dir = { x: 1, y: 0 };
-  score = 0;
-  alive = true;
-  apple = spawnApple();
-  document.getElementById('score').textContent = '0';
-  document.getElementById('msg').textContent = 'arrows / WASD to steer';
-  draw();
+function placeApple() {
+  let spot = randomCell();
+  while (game.snake.some((seg) => seg.x === spot.x && seg.y === spot.y)) {
+    spot = randomCell();
+  }
+  game.apple = spot;
 }
 
-function step() {
-  if (!alive) return;
-  const nx = snake[0].x + dir.x, ny = snake[0].y + dir.y;
-  const hitWall = nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS;
-  const hitSelf = snake.some(s => s.x === nx && s.y === ny);
-  if (hitWall || hitSelf) {
-    alive = false;
-    document.getElementById('msg').textContent = 'Game over — press R to play again';
-    draw();
+function resetGame() {
+  game.snake = [{ x: 15, y: 10 }, { x: 14, y: 10 }, { x: 13, y: 10 }];
+  game.heading = { x: 1, y: 0 };
+  game.score = 0;
+  game.alive = true;
+  placeApple();
+  scoreEl.textContent = '0';
+  msgEl.textContent = 'arrows / WASD to steer';
+  render();
+}
+
+function advance() {
+  if (!game.alive) return;
+  const head = game.snake[0];
+  const nextX = head.x + game.heading.x;
+  const nextY = head.y + game.heading.y;
+  const hitsWall = nextX < 0 || nextY < 0 || nextX >= COLS || nextY >= ROWS;
+  const hitsBody = game.snake.some((seg) => seg.x === nextX && seg.y === nextY);
+  if (hitsWall || hitsBody) {
+    game.alive = false;
+    msgEl.textContent = 'Game over — press R to play again';
+    render();
     return;
   }
-  snake.unshift({ x: nx, y: ny });
-  if (nx === apple.x && ny === apple.y) {
-    score += 1;
-    document.getElementById('score').textContent = String(score);
-    apple = spawnApple();
+  game.snake.unshift({ x: nextX, y: nextY });
+  if (nextX === game.apple.x && nextY === game.apple.y) {
+    game.score += 1;
+    scoreEl.textContent = String(game.score);
+    placeApple();
   } else {
-    snake.pop();
+    game.snake.pop();
   }
-  draw();
+  render();
 }
 
-function draw() {
+function drawBoard() {
   ctx.fillStyle = '#241a24';
-  ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.strokeStyle = '#2e2230';
   ctx.lineWidth = 1;
-  for (let x = 1; x < COLS; x++) {
-    ctx.beginPath(); ctx.moveTo(x * CELL, 0); ctx.lineTo(x * CELL, cv.height); ctx.stroke();
-  }
-  for (let y = 1; y < ROWS; y++) {
-    ctx.beginPath(); ctx.moveTo(0, y * CELL); ctx.lineTo(cv.width, y * CELL); ctx.stroke();
-  }
-  // glowing apple
-  const ax = apple.x * CELL + CELL / 2, ay = apple.y * CELL + CELL / 2;
-  ctx.save();
-  ctx.shadowColor = '#ef4444'; ctx.shadowBlur = 24;
-  ctx.fillStyle = '#ef4444';
-  ctx.beginPath(); ctx.arc(ax, ay, 11, 0, Math.PI * 2); ctx.fill();
-  ctx.restore();
-  ctx.fillStyle = '#fca5a5';
-  ctx.beginPath(); ctx.arc(ax - 3, ay - 3, 4, 0, Math.PI * 2); ctx.fill();
-  // snake — bright head, alternating green body
-  snake.forEach((s, i) => {
-    ctx.fillStyle = i === 0 ? '#4ade80' : (i % 2 === 1 ? '#22c55e' : '#16a34a');
+  for (let gx = 1; gx < COLS; gx++) {
     ctx.beginPath();
-    ctx.roundRect(s.x * CELL + 2, s.y * CELL + 2, CELL - 4, CELL - 4, 7);
-    ctx.fill();
-  });
-  // eyes on the head
-  const hx = snake[0].x * CELL, hy = snake[0].y * CELL;
-  ctx.fillStyle = '#fff';
-  ctx.beginPath(); ctx.arc(hx + 11, hy + 11, 4, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(hx + 21, hy + 11, 4, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#191419';
-  ctx.beginPath(); ctx.arc(hx + 12, hy + 12, 2, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(hx + 22, hy + 12, 2, 0, Math.PI * 2); ctx.fill();
+    ctx.moveTo(gx * CELL_PX, 0);
+    ctx.lineTo(gx * CELL_PX, canvas.height);
+    ctx.stroke();
+  }
+  for (let gy = 1; gy < ROWS; gy++) {
+    ctx.beginPath();
+    ctx.moveTo(0, gy * CELL_PX);
+    ctx.lineTo(canvas.width, gy * CELL_PX);
+    ctx.stroke();
+  }
 }
 
-const KEYS = {
-  ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0],
-  w: [0, -1], s: [0, 1], a: [-1, 0], d: [1, 0],
-  W: [0, -1], S: [0, 1], A: [-1, 0], D: [1, 0],
+function drawApple() {
+  const cx = game.apple.x * CELL_PX + CELL_PX / 2;
+  const cy = game.apple.y * CELL_PX + CELL_PX / 2;
+  ctx.save();
+  ctx.shadowColor = '#ef4444';
+  ctx.shadowBlur = 24;
+  ctx.fillStyle = '#ef4444';
+  ctx.beginPath();
+  ctx.arc(cx, cy, 11, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+  ctx.fillStyle = '#fca5a5';
+  ctx.beginPath();
+  ctx.arc(cx - 3, cy - 3, 4, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawSnake() {
+  game.snake.forEach((seg, index) => {
+    ctx.fillStyle = index === 0 ? '#4ade80' : index % 2 === 1 ? '#22c55e' : '#16a34a';
+    ctx.beginPath();
+    ctx.roundRect(seg.x * CELL_PX + 2, seg.y * CELL_PX + 2, CELL_PX - 4, CELL_PX - 4, 7);
+    ctx.fill();
+  });
+  const headPx = game.snake[0].x * CELL_PX;
+  const headPy = game.snake[0].y * CELL_PX;
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(headPx + 11, headPy + 11, 4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(headPx + 21, headPy + 11, 4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#191419';
+  ctx.beginPath();
+  ctx.arc(headPx + 12, headPy + 12, 2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(headPx + 22, headPy + 12, 2, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function render() {
+  drawBoard();
+  drawApple();
+  drawSnake();
+}
+
+const KEY_DIRECTIONS = {
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  w: [0, -1],
+  s: [0, 1],
+  a: [-1, 0],
+  d: [1, 0],
+  W: [0, -1],
+  S: [0, 1],
+  A: [-1, 0],
+  D: [1, 0],
 };
-addEventListener('keydown', e => {
-  if (e.key === 'r' || e.key === 'R') { reset(); return; }
-  const d = KEYS[e.key];
-  if (!d) return;
-  if (d[0] === -dir.x && d[1] === -dir.y) return; // no reversing into yourself
-  dir = { x: d[0], y: d[1] };
-  e.preventDefault();
+
+addEventListener('keydown', (event) => {
+  if (event.key === 'r' || event.key === 'R') {
+    resetGame();
+    return;
+  }
+  const direction = KEY_DIRECTIONS[event.key];
+  if (!direction) return;
+  const isReverse = direction[0] === -game.heading.x && direction[1] === -game.heading.y;
+  if (isReverse) return; // steering straight back into the neck is not allowed
+  game.heading = { x: direction[0], y: direction[1] };
+  event.preventDefault();
 });
 
-reset();
-setInterval(step, TICK_MS);
+resetGame();
+setInterval(advance, TICK_MS);
 </script>
 </body>
 </html>
